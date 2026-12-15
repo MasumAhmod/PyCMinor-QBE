@@ -236,7 +236,66 @@ class Lexer:
         )
 
     # ======================================
-    # 10. READ OPERATORS
+    # 10. STRING LITERAL
+    # ======================================
+
+    def read_string(self):
+        """Read a double-quoted string literal.
+
+        The STRING token value contains decoded contents, without quotes.
+        """
+        start_line = self.line
+        start_column = self.column
+        self.advance()  # Opening quote
+        value = ""
+
+        escape_sequences = {
+            "n": "\n",
+            "t": "\t",
+            "r": "\r",
+            '"': '"',
+            "\\": "\\",
+            "0": "\0",
+        }
+
+        while not self.is_at_end():
+            char = self.current_char()
+
+            if char == '"':
+                self.advance()
+                self.add_token("STRING", value, start_line, start_column)
+                return
+
+            if char == "\n":
+                raise LexerError(
+                    f"Unterminated string literal at line {start_line}, "
+                    f"column {start_column}"
+                )
+
+            if char == "\\":
+                self.advance()
+                if self.is_at_end():
+                    break
+
+                escaped_char = self.advance()
+                if escaped_char not in escape_sequences:
+                    raise LexerError(
+                        f"Invalid escape sequence '\\{escaped_char}' "
+                        f"at line {self.line}, column {self.column - 2}"
+                    )
+
+                value += escape_sequences[escaped_char]
+                continue
+
+            value += self.advance()
+
+        raise LexerError(
+            f"Unterminated string literal at line {start_line}, "
+            f"column {start_column}"
+        )
+
+    # ======================================
+    # 11. READ OPERATORS
     # ======================================
 
     def read_operator(self):
@@ -283,7 +342,7 @@ class Lexer:
         )
 
     # ======================================
-    # 11. READ SEPARATORS
+    # 12. READ SEPARATORS
     # ======================================
 
     def read_separator(self):
@@ -301,7 +360,7 @@ class Lexer:
         )
 
     # ======================================
-    # 12. SINGLE-LINE COMMENTS
+    # 13. SINGLE-LINE COMMENTS
     # ======================================
 
     def skip_single_line_comment(self):
@@ -314,7 +373,7 @@ class Lexer:
             self.advance()
 
     # ======================================
-    # 13. MULTI-LINE COMMENTS
+    # 14. MULTI-LINE COMMENTS
     # ======================================
 
     def skip_multi_line_comment(self):
@@ -345,7 +404,7 @@ class Lexer:
         )
 
     # ======================================
-    # 14. MAIN TOKENIZATION FUNCTION
+    # 15. MAIN TOKENIZATION FUNCTION
     # ======================================
 
     def tokenize(self):
@@ -395,6 +454,13 @@ class Lexer:
                 self.read_number()
 
             # --------------------------------
+            # String Literals
+            # --------------------------------
+
+            elif char == '"':
+                self.read_string()
+
+            # --------------------------------
             # Operators
             # --------------------------------
 
@@ -434,7 +500,7 @@ class Lexer:
 
 
 # ==========================================
-# 15. CONVENIENCE FUNCTION
+# 16. CONVENIENCE FUNCTION
 # ==========================================
 
 def tokenize(source_code: str) -> List[Token]:
@@ -446,7 +512,7 @@ def tokenize(source_code: str) -> List[Token]:
 
 
 # ==========================================
-# 16. MANUAL TESTING
+# 17. MANUAL TESTING
 # ==========================================
 
 if __name__ == "__main__":

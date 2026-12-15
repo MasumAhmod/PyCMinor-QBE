@@ -1,8 +1,10 @@
 
+import subprocess
 import tkinter as tk
-
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+
+from compiler import Compiler
 
 from gui.editor import CodeEditor
 
@@ -18,6 +20,11 @@ class PyCMinorIDE:
 
         self.current_file = None
         self.is_modified = False
+
+        # Compiler and the most recent successful build.
+        self.compiler = Compiler()
+        self.last_compilation_result = None
+        self.last_compiled_source = None
 
         # Theme colors
         self.BG = "#0f172a"
@@ -727,6 +734,11 @@ class PyCMinorIDE:
         self.current_file = None
         self.is_modified = False
 
+        # Compiler and the most recent successful build.
+        self.compiler = Compiler()
+        self.last_compilation_result = None
+        self.last_compiled_source = None
+
         self.update_title()
         self.clear_output()
         self.clear_input()
@@ -859,61 +871,197 @@ class PyCMinorIDE:
     # COMPILER INTEGRATION
     # --------------------------------------------------
 
-    def compile_code(self, event=None):
+    def _source_filename(self):
+        """Return a useful source filename for compiler diagnostics."""
+        if self.current_file is not None:
+            return str(self.current_file)
+        return "Untitled.cminor"
 
+    def _compile_current_source(self):
+        """Compile the current editor contents and remember the build."""
         source = self.get_source()
 
         if not source.strip():
+            raise ValueError("Please write some C Minor code first.")
 
+        source_file = self._source_filename()
+        result = self.compiler.compile(
+            source_code=source,
+            source_file=source_file
+        )
+
+        self.last_compilation_result = result
+        self.last_compiled_source = source if result.success else None
+        return result
+
+    def compile_code(self, event=None):
+        source = self.get_source()
+
+        if not source.strip():
             messagebox.showwarning(
                 "Empty Source",
                 "Please write some C Minor code first."
             )
-
             return "break"
 
         if self.is_modified and self.current_file is not None:
-
             if not self.save_file():
                 return "break"
 
         self.clear_output()
-
-        self.status_label.configure(
-            text="Compilation requested"
-        )
+        self.status_label.configure(text="Compiling...")
 
         self.write_output("PyCMinor Compiler")
         self.write_output("------------------------------")
 
-        self.write_output(
-            "Compiler pipeline has not been connected yet."
-        )
+        try:
+            result = self._compile_current_source()
+            self.write_output(result.formatted_output())
 
-        self.write_output(
-            "Next step: connect compiler.py."
-        )
+            if result.success:
+                self.write_output("")
+                self.write_output("Intermediate Representation:")
+                self.write_output("------------------------------")
+                self.write_output(result.ir or "(No IR was generated.)")
+                self.write_output("")
+                self.write_output(
+                    f"Executable generated: {result.executable}"
+                )
+                self.status_label.configure(text="Compilation successful")
+            else:
+                self.status_label.configure(
+                    text=f"Compilation failed: {result.stage}"
+                )
+
+        except Exception as error:
+            self.last_compilation_result = None
+            self.last_compiled_source = None
+            self.write_output(f"COMPILER ERROR: {error}")
+            self.status_label.configure(text="Compilation failed")
 
         return "break"
 
     def run_code(self, event=None):
+        source = self.get_source()
+
+        if not source.strip():
+            messagebox.showwarning(
+                "Empty Source",
+                "Please write some C Minor code first."
+            )
+            return "break"
+
+        if self.is_modified and self.current_file is not None:
+            if not self.save_file():
+                return "break"
 
         self.clear_output()
-
-        self.status_label.configure(
-            text="Execution requested"
-        )
+        self.status_label.configure(text="Preparing executable...")
 
         self.write_output("PyCMinor Execution")
         self.write_output("------------------------------")
 
-        self.write_output(
-            "Execution is not connected yet."
-        )
+        # Rebuild if there is no successful build or the editor has changed.
+        if (
+            self.last_compilation_result is None
+            or not self.last_compilation_result.success
+            or self.last_compiled_source != source
+        ):
+            self.write_output("Source changed or no successful build found.")
+            self.write_output("Compiling before execution...")
+            self.write_output("")
 
-        self.write_output(
-            "Next step: connect the compiler and executable pipeline."
-        )
+            try:
+                result = self._compile_current_source()
+            except Exception as error:
+                self.write_output(f"COMPILER ERROR: {error}")
+                self.status_label.configure(text="Compilation failed")
+                return "break"
+
+            self.write_output(result.formatted_output())
+
+            if not result.success:
+                self.status_label.configure(
+                    text=f"Cannot run: compilation failed at {result.stage}"
+                )
+                return "break"
+
+        result = self.last_compilation_result
+
+        # The cached compilation result is Optional[CompilationResult].
+        # Narrow it before accessing any of its attributes.
+        if result is None:
+            self.write_output(
+                "No compilation result is available. Please compile again."
+            )
+            self.status_label.configure(text="Compilation result missing")
+            return "break"
+
+        # CompilationResult.executable is Optional[str].
+        # Narrow it before constructing a Path.
+        if not result.executable:
+            self.write_output(
+                "Compilation succeeded, but no executable path was returned."
+            )
+            self.status_label.configure(text="Executable path missing")
+            return "break"
+
+        executable = Path(result.executable)
+
+        if not executable.is_file():
+            self.write_output("")
+            self.write_output(
+                f"Executable not found: {executable}"
+            )
+            self.status_label.configure(text="Executable missing")
+            return "break"
+
+        custom_input = self.get_input()
+
+        self.write_output("")
+        self.write_output(f"Running: {executable}")
+        self.write_output("------------------------------")
+
+        try:
+            completed = subprocess.run(
+                [str(executable.resolve())],
+                input=custom_input,
+                text=True,
+                capture_output=True,
+                cwd=str(executable.resolve().parent),
+                timeout=10,
+                check=False
+            )
+
+            if completed.stdout:
+                self.write_output("Program output:")
+                self.write_output(completed.stdout.rstrip("\n"))
+
+            if completed.stderr:
+                self.write_output("Program errors:")
+                self.write_output(completed.stderr.rstrip("\n"))
+
+            self.write_output("")
+            self.write_output(
+                f"Process exit code: {completed.returncode}"
+            )
+
+            if completed.returncode == 0:
+                self.status_label.configure(text="Execution completed")
+            else:
+                self.status_label.configure(
+                    text=f"Program exited with code {completed.returncode}"
+                )
+
+        except subprocess.TimeoutExpired:
+            self.write_output(
+                "Execution stopped: program exceeded the 10-second timeout."
+            )
+            self.status_label.configure(text="Execution timed out")
+
+        except OSError as error:
+            self.write_output(f"EXECUTION ERROR: {error}")
+            self.status_label.configure(text="Execution failed")
 
         return "break"
 

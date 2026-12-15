@@ -1,6 +1,6 @@
-
 # Python environment and cache
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -9,3 +9,11 @@ __pycache__/
 *.ssa
 *.o
 *.out
+
+# Generated output directory
+output/*
+!output/.gitkeep
+
+# IDE files
+.vscode/
+.idea/

@@ -1,10 +1,13 @@
+
 from ir import IRInstruction, IRFunction, IRProgram
 from ast_nodes import (
-    Program, Function, Block, VariableDeclaration,
-    ExpressionStatement, ReturnStatement, IfStatement,
-    WhileStatement, ForStatement, BreakStatement, ContinueStatement,
+    Program, Function, FunctionPrototype, Block,
+    VariableDeclaration, ExpressionStatement, ReturnStatement,
+    IfStatement, WhileStatement, ForStatement,
+    BreakStatement, ContinueStatement,
     BinaryExpression, UnaryExpression, AssignmentExpression,
-    VariableExpression, IntegerLiteral, BooleanLiteral, CallExpression
+    VariableExpression, IntegerLiteral, BooleanLiteral,
+    CallExpression
 )
 
 
@@ -34,11 +37,13 @@ class IRGenerator:
         self.function_returns = {
             d.name: d.return_type
             for d in ast.declarations
-            if isinstance(d, (Function, __import__("ast_nodes").FunctionPrototype))
+            if isinstance(d, (Function, FunctionPrototype))
         }
+
         for declaration in ast.declarations:
             if isinstance(declaration, Function):
                 self.generate_function(declaration)
+
         return self.program
 
     def generate_function(self, node):
@@ -52,8 +57,11 @@ class IRGenerator:
         ]
 
         self.function = IRFunction(
-            node.name, node.return_type, params
+            node.name,
+            node.return_type,
+            params
         )
+
         self.program.functions.append(self.function)
         self.statement(node.body)
 
@@ -74,7 +82,10 @@ class IRGenerator:
             self.expression(node.expression)
 
         elif isinstance(node, ReturnStatement):
-            value = self.expression(node.expression) if node.expression else None
+            value = (
+                self.expression(node.expression)
+                if node.expression else None
+            )
             self.emit("RET", a=value)
 
         elif isinstance(node, IfStatement):
@@ -97,10 +108,12 @@ class IRGenerator:
             end_label = self.label("endwhile")
 
             self.emit("LABEL", a=condition_label)
+
             condition = self.expression(node.condition)
             self.emit("JZ", a=condition, b=end_label)
 
             self.loop_stack.append((end_label, condition_label))
+
             try:
                 self.statement(node.body)
             finally:
@@ -126,6 +139,7 @@ class IRGenerator:
                 self.emit("JZ", a=condition, b=end_label)
 
             self.loop_stack.append((end_label, update_label))
+
             try:
                 self.statement(node.body)
             finally:
@@ -142,11 +156,13 @@ class IRGenerator:
         elif isinstance(node, BreakStatement):
             if not self.loop_stack:
                 raise ValueError("'break' used outside a loop")
+
             self.emit("JMP", a=self.loop_stack[-1][0])
 
         elif isinstance(node, ContinueStatement):
             if not self.loop_stack:
                 raise ValueError("'continue' used outside a loop")
+
             self.emit("JMP", a=self.loop_stack[-1][1])
 
         else:
@@ -169,25 +185,39 @@ class IRGenerator:
 
         if isinstance(node, AssignmentExpression):
             value = self.expression(node.value)
+
             if isinstance(node.target, VariableExpression):
                 self.emit("STORE", node.target.name, value)
                 return value
-            raise TypeError("Array assignment is not supported by this backend.")
+
+            raise TypeError(
+                "Array assignment is not supported by this backend."
+            )
 
         if isinstance(node, UnaryExpression):
             operand = self.expression(node.operand)
             result = self.temp()
-            operations = {"-": "NEG", "+": "MOV", "!": "NOT"}
+
+            operations = {
+                "-": "NEG",
+                "+": "MOV",
+                "!": "NOT"
+            }
+
             op = operations.get(node.operator)
+
             if op is None:
-                raise ValueError(f"Unsupported unary operator: {node.operator}")
+                raise ValueError(
+                    f"Unsupported unary operator: {node.operator}"
+                )
+
             self.emit(op, result, operand)
             return result
 
         if isinstance(node, BinaryExpression):
             result = self.temp()
 
-            # Short-circuit AND (&&)
+            # Short-circuit AND
             if node.operator == "&&":
                 false_label = self.label("and_false")
                 end_label = self.label("and_end")
@@ -207,7 +237,7 @@ class IRGenerator:
 
                 return result
 
-            # Short-circuit OR (||)
+            # Short-circuit OR
             if node.operator == "||":
                 right_label = self.label("or_right")
                 true_label = self.label("or_true")
@@ -219,6 +249,7 @@ class IRGenerator:
                 self.emit("JMP", a=true_label)
 
                 self.emit("LABEL", a=right_label)
+
                 right = self.expression(node.right)
                 self.emit("JZ", a=right, b=false_label)
                 self.emit("JMP", a=true_label)
@@ -237,16 +268,25 @@ class IRGenerator:
             right = self.expression(node.right)
 
             operations = {
-                "+": "ADD", "-": "SUB", "*": "MUL",
-                "/": "DIV", "%": "MOD",
-                "==": "EQ", "!=": "NE",
-                "<": "LT", ">": "GT",
-                "<=": "LE", ">=": "GE"
+                "+": "ADD",
+                "-": "SUB",
+                "*": "MUL",
+                "/": "DIV",
+                "%": "MOD",
+                "==": "EQ",
+                "!=": "NE",
+                "<": "LT",
+                ">": "GT",
+                "<=": "LE",
+                ">=": "GE"
             }
 
             op = operations.get(node.operator)
+
             if op is None:
-                raise ValueError(f"Unsupported binary operator: {node.operator}")
+                raise ValueError(
+                    f"Unsupported binary operator: {node.operator}"
+                )
 
             self.emit(op, result, left, right)
             return result
@@ -256,14 +296,22 @@ class IRGenerator:
                 self.expression(argument)
                 for argument in node.arguments
             ]
-            returns_value = self.function_returns.get(
-                node.function_name, "int"
-            ) != "void"
+
+            returns_value = (
+                self.function_returns.get(
+                    node.function_name, "int"
+                ) != "void"
+            )
+
             result = self.temp() if returns_value else None
+
             self.emit(
-                "CALL", result, node.function_name,
+                "CALL",
+                result,
+                node.function_name,
                 extra=",".join(arguments)
             )
+
             return result
 
         raise TypeError(
@@ -273,6 +321,8 @@ class IRGenerator:
 
 def generate_ir(program_ast, semantic_result=None):
     if semantic_result is not None and not semantic_result.ok:
-        raise ValueError("Cannot generate IR when semantic errors exist.")
+        raise ValueError(
+            "Cannot generate IR when semantic errors exist."
+        )
 
     return IRGenerator().generate(program_ast)

@@ -23,6 +23,7 @@ from ast_nodes import (
     AssignmentExpression,
     VariableExpression,
     IntegerLiteral,
+    StringLiteral,
     BooleanLiteral,
     CallExpression,
     ArrayAccess,
@@ -790,6 +791,11 @@ class Parser:
             value = int(self.advance().value)
 
             return IntegerLiteral(value=value)
+
+        # String literal
+        if self.check("STRING"):
+            value = self.advance().value
+            return StringLiteral(value=value)
 
         # Boolean true
         if self.check("TRUE"):
