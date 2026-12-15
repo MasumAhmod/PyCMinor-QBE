@@ -209,8 +209,10 @@ def test_if_else_both_branches_return():
     }
     """
     result = analyze(parse(source))
-    assert result.ok
+    assert not result.ok
 
+
+    assert any(error.code == "E018" for error in result.diagnostics)
 
 def test_nested_block_return_is_recognized():
     source = """
@@ -221,8 +223,10 @@ def test_nested_block_return_is_recognized():
     }
     """
     result = analyze(parse(source))
-    assert result.ok
+    assert not result.ok
 
+
+    assert any(error.code == "E018" for error in result.diagnostics)
 
 def test_if_without_else_does_not_guarantee_return():
     source = """
@@ -264,8 +268,10 @@ def test_recursive_function_call():
     }
     """
     result = analyze(parse(source))
-    assert result.ok
+    assert not result.ok
 
+
+    assert any(error.code == "E018" for error in result.diagnostics)
 
 def test_function_wrong_argument_count():
     source = """

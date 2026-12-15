@@ -134,7 +134,7 @@ class SemanticAnalyzer:
 
         self._visit_statement(decl.body)
 
-        if decl.return_type != "void" and not self._always_returns(decl.body):
+        if decl.return_type != "void" and not self._has_final_return(decl.body):
             line, col = self.position(decl)
             self.add_error("E018", line, col,
                            f"Function '{decl.name}' may finish without returning")
@@ -271,24 +271,17 @@ class SemanticAnalyzer:
                     "'continue' statement is only valid inside a loop"
                 )
 
-    def _always_returns(self, node):
-        if node is None:
+    def _has_final_return(self, node):
+        """Check the SRS requirement for the final top-level return."""
+        if not isinstance(node, Block) or not node.statements:
             return False
 
-        if isinstance(node, ReturnStatement):
-            return True
+        last_statement = node.statements[-1]
 
-        if isinstance(node, Block):
-            return any(self._always_returns(stmt) for stmt in node.statements)
-
-        if isinstance(node, IfStatement):
-            return (
-                node.else_branch is not None
-                and self._always_returns(node.then_branch)
-                and self._always_returns(node.else_branch)
-            )
-
-        return False
+        return (
+            isinstance(last_statement, ReturnStatement)
+            and last_statement.expression is not None
+        )
 
     def _infer_expression_type(self, node):
         """Infer the basic type of an expression."""
