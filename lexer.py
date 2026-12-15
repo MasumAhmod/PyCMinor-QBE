@@ -42,6 +42,9 @@ KEYWORDS = {
     "if": "IF",
     "else": "ELSE",
     "while": "WHILE",
+    "for": "FOR",
+    "break": "BREAK",
+    "continue": "CONTINUE",
     "return": "RETURN",
     "true": "TRUE",
     "false": "FALSE",
@@ -461,7 +464,7 @@ class Lexer:
             # Operators
             # --------------------------------
 
-            elif char in OPERATORS:
+            elif char in OPERATORS or char + self.peek() in OPERATORS:
 
                 self.read_operator()
 
