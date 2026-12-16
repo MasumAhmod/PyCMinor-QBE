@@ -1,0 +1,288 @@
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    min-height: 100vh;
+    background: #0f172a;
+    color: #e5e7eb;
+    font-family: "Segoe UI", Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+}
+
+.topbar {
+    height: 70px;
+    padding: 0 28px;
+    background: #111827;
+    border-bottom: 1px solid #263449;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 9px;
+    background: #2563eb;
+    display: grid;
+    place-items: center;
+    font-size: 22px;
+    font-weight: bold;
+}
+
+.brand h1 {
+    font-size: 18px;
+}
+
+.brand p {
+    color: #94a3b8;
+    font-size: 12px;
+    margin-top: 2px;
+}
+
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    color: #94a3b8;
+    font-size: 13px;
+}
+
+.language {
+    padding: 6px 12px;
+    background: #1e293b;
+    border-radius: 5px;
+    color: #60a5fa;
+}
+
+.workspace {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+    min-height: 0;
+}
+
+.editor-section,
+.output-section {
+    background: #111827;
+    border: 1px solid #263449;
+    border-radius: 9px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.editor-section {
+    flex: 1;
+    min-height: 350px;
+}
+
+.output-section {
+    height: 380px;
+    flex-shrink: 0;
+}
+
+.section-header {
+    min-height: 48px;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #263449;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 0.6px;
+}
+
+.editor-actions {
+    display: flex;
+    gap: 9px;
+}
+
+button {
+    cursor: pointer;
+    border: none;
+    border-radius: 5px;
+    padding: 9px 15px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.secondary-button {
+    background: #263449;
+    color: #cbd5e1;
+}
+
+.secondary-button:hover {
+    background: #334155;
+}
+
+.compile-button {
+    background: #2563eb;
+    color: white;
+}
+
+.compile-button:hover {
+    background: #1d4ed8;
+}
+
+.compile-button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+#codeEditor {
+    flex: 1;
+    width: 100%;
+    resize: none;
+    outline: none;
+    border: none;
+    padding: 20px;
+    background: #0b1220;
+    color: #dbeafe;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 14px;
+    line-height: 1.7;
+    tab-size: 4;
+}
+
+.editor-footer {
+    height: 30px;
+    padding: 0 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #111827;
+    border-top: 1px solid #263449;
+    color: #94a3b8;
+    font-size: 11px;
+}
+
+.tabs {
+    display: flex;
+    gap: 4px;
+    padding: 9px 12px 0;
+    border-bottom: 1px solid #263449;
+    overflow-x: auto;
+}
+
+.tab {
+    background: transparent;
+    color: #94a3b8;
+    border-radius: 5px 5px 0 0;
+    white-space: nowrap;
+}
+
+.tab:hover {
+    color: white;
+    background: #1e293b;
+}
+
+.tab.active {
+    color: white;
+    background: #263449;
+    border-bottom: 2px solid #3b82f6;
+}
+
+.output-content {
+    flex: 1;
+    min-height: 0;
+    background: #0b1220;
+    overflow: auto;
+}
+
+.output-panel {
+    display: none;
+    height: 100%;
+    min-height: 100%;
+    padding: 16px;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 13px/1.7 Consolas, "Courier New", monospace;
+}
+
+.output-panel.active {
+    display: block;
+}
+
+#messages {
+    color: #94a3b8;
+}
+
+.success {
+    color: #4ade80;
+}
+
+.error {
+    color: #f87171;
+}
+
+footer {
+    height: 36px;
+    padding: 0 22px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #111827;
+    border-top: 1px solid #263449;
+    color: #64748b;
+    font-size: 11px;
+}
+
+@media (min-width: 1000px) {
+    .workspace {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        height: calc(100vh - 106px);
+    }
+
+    .editor-section,
+    .output-section {
+        height: 100%;
+        min-height: 0;
+    }
+}
+
+@media (max-width: 600px) {
+    .topbar {
+        padding: 0 14px;
+    }
+
+    .workspace {
+        padding: 10px;
+    }
+
+    .header-right {
+        gap: 7px;
+    }
+
+    .output-section {
+        height: 350px;
+    }
+
+    .section-header {
+        padding: 0 10px;
+    }
+
+    button {
+        padding: 8px 10px;
+    }
+
+    footer {
+        padding: 0 12px;
+    }
+}

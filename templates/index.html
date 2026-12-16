@@ -1,0 +1,139 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>PyCMinor Online Compiler</title>
+
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+
+    <header class="topbar">
+        <div class="brand">
+            <div class="logo">C</div>
+            <div>
+                <h1>PyCMinor</h1>
+                <p>Online Compiler</p>
+            </div>
+        </div>
+
+        <div class="header-right">
+            <span class="language">C Minor</span>
+            <span class="version">v0.1.0</span>
+        </div>
+    </header>
+
+
+    <main class="workspace">
+
+        <section class="editor-section">
+
+            <div class="section-header">
+                <span>CODE EDITOR</span>
+
+                <div class="editor-actions">
+                    <button id="clearButton" class="secondary-button">
+                        Clear
+                    </button>
+
+                    <button id="compileButton" class="compile-button">
+                        Compile
+                    </button>
+                </div>
+            </div>
+
+            <textarea
+                id="codeEditor"
+                spellcheck="false"
+                autocomplete="off"
+                autocapitalize="off"
+            >int main(void) {
+    int a = 10;
+    int b = 20;
+    int result = a + b;
+
+    return result;
+}</textarea>
+
+            <div class="editor-footer">
+                <span id="lineInfo">Line 1, Column 1</span>
+                <span id="compileStatus">Ready</span>
+            </div>
+
+        </section>
+
+
+        <section class="output-section">
+
+            <div class="section-header">
+                <span>COMPILER OUTPUT</span>
+                <button id="clearOutputButton" class="secondary-button">
+                    Clear Output
+                </button>
+            </div>
+
+            <nav class="tabs">
+                <button class="tab active" data-tab="messages">
+                    Messages
+                </button>
+
+                <button class="tab" data-tab="tokens">
+                    Tokens
+                </button>
+
+                <button class="tab" data-tab="ast">
+                    AST
+                </button>
+
+                <button class="tab" data-tab="diagnostics">
+                    Diagnostics
+                </button>
+
+                <button class="tab" data-tab="ir">
+                    Student IR
+                </button>
+
+                <button class="tab" data-tab="qbe">
+                    QBE IL
+                </button>
+            </nav>
+
+
+            <div class="output-content">
+
+                <pre id="messages" class="output-panel active">
+Welcome to PyCMinor Online Compiler.
+
+Write your C Minor program and click Compile.
+                </pre>
+
+                <pre id="tokens" class="output-panel"></pre>
+
+                <pre id="ast" class="output-panel"></pre>
+
+                <pre id="diagnostics" class="output-panel"></pre>
+
+                <pre id="ir" class="output-panel"></pre>
+
+                <pre id="qbe" class="output-panel"></pre>
+
+            </div>
+
+        </section>
+
+    </main>
+
+
+    <footer>
+        <span>PyCMinor-QBE Compiler</span>
+        <span>Python · QBE Backend</span>
+    </footer>
+
+    <script src="/static/script.js"></script>
+
+</body>
+</html>
