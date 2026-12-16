@@ -27,25 +27,43 @@ class CompilationResult:
 
 
 def find_qbe():
-    # QBE 1.3 - verified installation on this system.
-    qbe_13 = Path(
+    # Project directory.
+    project_dir = Path(__file__).resolve().parent
+
+    # QBE installed by Render Build Command.
+    qbe_name = (
+        "qbe.exe"
+        if platform.system() == "Windows"
+        else "qbe"
+    )
+
+    project_qbe = (
+        project_dir / ".render-tools" / qbe_name
+    )
+
+    if project_qbe.is_file():
+        return str(project_qbe)
+
+    # Local Windows QBE 1.3 installation.
+    windows_qbe = Path(
         r"C:\msys64\home\HP\qbe-1.3-src\qbe.exe"
     )
 
-    if qbe_13.is_file():
-        return str(qbe_13)
+    if windows_qbe.is_file():
+        return str(windows_qbe)
 
-    # Other possible QBE 1.3 locations.
+    # Other possible QBE locations.
     candidates = [
         Path.home() / "qbe-1.3-src" / "qbe.exe",
         Path.home() / "qbe-1.3-src" / "qbe",
+        Path.home() / ".local" / "bin" / "qbe",
     ]
 
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
 
-    # Check PATH.
+    # Check system PATH.
     qbe = shutil.which("qbe")
 
     if qbe:
@@ -53,17 +71,18 @@ def find_qbe():
 
     raise CompilerError(
         "QBE backend not found. "
-        "Install QBE 1.3 and check its path."
+        "Checked project directory, home directory, and PATH."
     )
 
 
 def find_gcc():
+    # Check system PATH first.
     gcc = shutil.which("gcc")
 
     if gcc:
         return gcc
 
-    # MSYS2 UCRT64 GCC.
+    # MSYS2 UCRT64 GCC on Windows.
     candidates = [
         Path("C:/msys64/ucrt64/bin/gcc.exe"),
         Path("C:/msys64/usr/bin/gcc.exe"),
