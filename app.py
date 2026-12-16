@@ -1,9 +1,8 @@
 
-from dataclasses import asdict
 from flask import Flask, jsonify, render_template, request
 
-from compiler import compile_source
-from lexer import tokenize, LexerError
+from compiler import compile_source, CompilerError
+from lexer import tokenize
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 100 * 1024
@@ -16,6 +15,7 @@ def index():
 
 @app.route("/api/compile", methods=["POST"])
 def compile_code():
+
     data = request.get_json(silent=True) or {}
     source = data.get("source", "")
 
@@ -32,7 +32,8 @@ def compile_code():
         }), 400
 
     try:
-        result = compile_source(source, "online_input.cminor")
+        # Lexical Analysis
+        tokens = tokenize(source)
 
         token_data = [
             {
@@ -41,44 +42,77 @@ def compile_code():
                 "line": token.line,
                 "column": token.column
             }
-            for token in result.tokens
+            for token in tokens
         ]
 
-        semantic_result = result.semantic_result
+        # Compilation pipeline
+        ast, semantic_result, ir_program, backend_ir = (
+            compile_source(source, "online_input.cminor")
+        )
 
+        # Semantic diagnostics
         diagnostics = []
+
         if semantic_result:
             diagnostics = [
                 {
-                    "code": item.code,
-                    "severity": item.severity,
-                    "line": item.line,
-                    "column": item.column,
-                    "message": item.message
+                    "code": getattr(item, "code", ""),
+                    "severity": getattr(item, "severity", "ERROR"),
+                    "line": getattr(item, "line", 0),
+                    "column": getattr(item, "column", 0),
+                    "message": getattr(item, "message", str(item))
                 }
                 for item in getattr(
                     semantic_result, "diagnostics", []
                 )
             ]
 
+        # Student IR representation
+        student_ir = repr(ir_program)
+
         return jsonify({
-            "success": result.success,
-            "stage": result.stage,
+            "success": True,
+            "stage": "completed",
             "tokens": token_data,
-            "ast": str(result.ast) if result.ast else "",
+            "ast": str(ast),
             "diagnostics": diagnostics,
-            "errors": result.errors,
-            "warnings": result.warnings,
-            "ir": result.ir or "",
-            "qbe": result.qbe_code or "",
-            "executable": result.executable
+            "errors": [],
+            "warnings": [],
+            "ir": student_ir,
+            "qbe": backend_ir,
+            "executable": None
+        })
+
+    except CompilerError as error:
+        return jsonify({
+            "success": False,
+            "stage": "compilation",
+            "error": str(error),
+            "errors": [str(error)],
+            "warnings": [],
+            "tokens": [],
+            "ast": "",
+            "diagnostics": [],
+            "ir": "",
+            "qbe": "",
+            "executable": None
         })
 
     except Exception as error:
         app.logger.exception("Compilation failed")
+
         return jsonify({
             "success": False,
-            "error": str(error)
+            "stage": "server",
+            "error": str(error),
+            "errors": [str(error)],
+            "warnings": [],
+            "tokens": [],
+            "ast": "",
+            "diagnostics": [],
+            "ir": "",
+            "qbe": "",
+            "executable": None
         }), 500
 
 
@@ -91,4 +125,8 @@ def request_too_large(error):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=False
+    )
