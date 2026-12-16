@@ -1,6 +1,4 @@
 
-"""Generate QBE IL from the project's intermediate representation."""
-
 import re
 from ir import IRProgram, IRFunction
 
@@ -25,7 +23,6 @@ class QBECodeGenerator:
     def name(value):
         text = str(value)
 
-        # Preserve generated IR temporaries.
         if text.startswith("%t"):
             return text
 
@@ -46,11 +43,25 @@ class QBECodeGenerator:
         if re.fullmatch(r"-?\d+", text):
             return text
 
+        if text.startswith("@"):
+            return "l $" + text[1:]
+
         return QBECodeGenerator.name(text)
+
+    @staticmethod
+    def qbe_bytes(value):
+        data = value.encode("utf-8") + b"\0"
+        return ", ".join(f"b {byte}" for byte in data)
 
     def generate(self, program: IRProgram):
         self.lines = []
         self.cont_count = 0
+
+        for name, value in program.strings.items():
+            self.emit(f"data ${name} = {{ {self.qbe_bytes(value)} }}")
+
+        if program.strings:
+            self.emit()
 
         for function in program.functions:
             self.generate_function(function)
@@ -64,32 +75,24 @@ class QBECodeGenerator:
         elif fn.return_type in ("int", "bool"):
             return_type = "w "
         else:
-            raise QBECodegenError(
-                f"Unsupported return type: {fn.return_type}"
-            )
+            raise QBECodegenError(f"Unsupported return type: {fn.return_type}")
 
-        params = ", ".join(
-            f"w {self.name(param)}" for param in fn.params
-        )
-
+        params = ", ".join(f"w {self.name(p)}" for p in fn.params)
         linkage = "export " if fn.name == "main" else ""
 
-        self.emit(
-            f"{linkage}function {return_type}${fn.name}({params}) {{"
-        )
+        self.emit(f"{linkage}function {return_type}${fn.name}({params}) {{")
         self.emit("@start")
 
-        block_terminated = False
+        terminated = False
 
         for ins in fn.instructions:
             op = ins.op
 
-            # Ignore unreachable instructions until the next basic block.
-            if block_terminated and op != "LABEL":
+            if terminated and op != "LABEL":
                 continue
 
             if op == "LABEL":
-                block_terminated = False
+                terminated = False
 
             dst = self.name(ins.dst) if ins.dst else None
             a = self.value(ins.a)
@@ -99,9 +102,7 @@ class QBECodeGenerator:
                 self.emit(f"@{ins.a}")
 
             elif op == "STORE":
-                self.emit(
-                    f"{self.name(ins.dst)} =w copy {self.value(ins.a)}"
-                )
+                self.emit(f"{self.name(ins.dst)} =w copy {self.value(ins.a)}")
 
             elif op == "MOV":
                 self.emit(f"{dst} =w copy {a}")
@@ -114,30 +115,17 @@ class QBECodeGenerator:
 
             elif op in ("ADD", "SUB", "MUL", "DIV", "MOD"):
                 operations = {
-                    "ADD": "add",
-                    "SUB": "sub",
-                    "MUL": "mul",
-                    "DIV": "div",
-                    "MOD": "rem",
+                    "ADD": "add", "SUB": "sub", "MUL": "mul",
+                    "DIV": "div", "MOD": "rem"
                 }
-
-                self.emit(
-                    f"{dst} =w {operations[op]} {a}, {b}"
-                )
+                self.emit(f"{dst} =w {operations[op]} {a}, {b}")
 
             elif op in ("EQ", "NE", "LT", "GT", "LE", "GE"):
                 operations = {
-                    "EQ": "ceqw",
-                    "NE": "cnew",
-                    "LT": "csltw",
-                    "GT": "csgtw",
-                    "LE": "cslew",
-                    "GE": "csgew",
+                    "EQ": "ceqw", "NE": "cnew", "LT": "csltw",
+                    "GT": "csgtw", "LE": "cslew", "GE": "csgew"
                 }
-
-                self.emit(
-                    f"{dst} =w {operations[op]} {a}, {b}"
-                )
+                self.emit(f"{dst} =w {operations[op]} {a}, {b}")
 
             elif op == "AND":
                 self.emit(f"{dst} =w and {a}, {b}")
@@ -147,35 +135,36 @@ class QBECodeGenerator:
 
             elif op == "JZ":
                 continuation = self.fresh_label()
-
-                self.emit(
-                    f"jnz {a}, {continuation}, @{ins.b}"
-                )
+                self.emit(f"jnz {a}, {continuation}, @{ins.b}")
                 self.emit(continuation)
 
             elif op == "JMP":
                 self.emit(f"jmp @{ins.a}")
-                block_terminated = True
+                terminated = True
 
             elif op == "RET":
-                if ins.a is None:
-                    self.emit("ret")
-                else:
-                    self.emit(f"ret {a}")
+                self.emit("ret" if ins.a is None else f"ret {a}")
+                terminated = True
 
-                block_terminated = True
+            elif op == "PRINTF":
+                args = [f"l {self.value(ins.a)}"]
+
+                if ins.extra:
+                    for item in ins.extra.split("|"):
+                        item = item.strip()
+                        if item:
+                            args.append(f"w {self.value(item)}")
+
+                self.emit(f"{dst} =w call $printf({', '.join(args)})")
 
             elif op == "CALL":
                 args = []
 
                 if ins.extra:
-                    for item in ins.extra.split(","):
+                    for item in ins.extra.split("|"):
                         item = item.strip()
-
                         if item:
-                            args.append(
-                                f"w {self.value(item)}"
-                            )
+                            args.append(f"w {self.value(item)}")
 
                 call = f"call ${ins.a}({', '.join(args)})"
 
@@ -185,9 +174,7 @@ class QBECodeGenerator:
                     self.emit(call)
 
             else:
-                raise QBECodegenError(
-                    f"Unsupported IR operation: {op}"
-                )
+                raise QBECodegenError(f"Unsupported IR operation: {op}")
 
         self.emit("}")
 

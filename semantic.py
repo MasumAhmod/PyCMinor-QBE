@@ -1,14 +1,15 @@
+
 from dataclasses import dataclass
 from typing import List
 
 from symbol_table import SymbolTable
 from ast_nodes import (
-    Function, FunctionPrototype, VariableDeclaration, ArrayDeclaration, Block,
-    ExpressionStatement, ReturnStatement, IfStatement,
+    Function, FunctionPrototype, VariableDeclaration, ArrayDeclaration,
+    Block, ExpressionStatement, ReturnStatement, IfStatement,
     WhileStatement, ForStatement, BreakStatement, ContinueStatement,
-    BinaryExpression, UnaryExpression,
-    AssignmentExpression, VariableExpression, ArrayAccess,
-    CallExpression, IntegerLiteral, BooleanLiteral
+    BinaryExpression, UnaryExpression, AssignmentExpression,
+    VariableExpression, ArrayAccess, CallExpression,
+    IntegerLiteral, BooleanLiteral, StringLiteral
 )
 
 
@@ -54,12 +55,10 @@ class SemanticAnalyzer:
         )
 
     def analyze(self, program_ast):
-        # Register prototypes and definitions before checking function bodies.
         for decl in program_ast.declarations:
             if isinstance(decl, (Function, FunctionPrototype)):
                 line, col = self.position(decl)
                 param_types = [p.param_type for p in decl.parameters]
-                is_definition = isinstance(decl, Function)
 
                 _, error = self.symbol_table.declare_function(
                     decl.name,
@@ -67,13 +66,12 @@ class SemanticAnalyzer:
                     param_types,
                     line,
                     col,
-                    is_definition
+                    isinstance(decl, Function)
                 )
 
                 if error:
                     self.add_error("E004", line, col, error)
 
-        # Every declared function must have exactly one definition.
         for name, sym in self.symbol_table.global_functions.items():
             if not sym.is_defined:
                 self.add_error(
@@ -84,17 +82,13 @@ class SemanticAnalyzer:
         main_sym = self.symbol_table.global_functions.get("main")
 
         if not main_sym or not main_sym.is_defined:
-            self.add_error(
-                "E001", 1, 1,
-                "Missing main function definition"
-            )
+            self.add_error("E001", 1, 1, "Missing main function definition")
         elif main_sym.return_type != "int" or main_sym.param_types:
             self.add_error(
                 "E002", main_sym.line, main_sym.column,
                 "main must be defined as 'int main(void)'"
             )
 
-        # Analyze definitions only; prototypes have no body.
         for decl in program_ast.declarations:
             if isinstance(decl, Function):
                 self._visit_decl(decl)
@@ -108,19 +102,13 @@ class SemanticAnalyzer:
         )
 
     def _visit_decl(self, decl):
-        if not isinstance(decl, Function):
-            return
-
         self.symbol_table.enter_scope()
 
         for param in decl.parameters:
             line, col = self.position(param)
+
             sym = self.symbol_table.declare_variable(
-                param.name,
-                param.param_type,
-                "parameter",
-                line,
-                col
+                param.name, param.param_type, "parameter", line, col
             )
 
             if sym is None:
@@ -129,17 +117,19 @@ class SemanticAnalyzer:
                     f"Duplicate parameter '{param.name}'"
                 )
 
-        previous_return_type = self.current_return_type
+        previous = self.current_return_type
         self.current_return_type = decl.return_type
 
         self._visit_statement(decl.body)
 
         if decl.return_type != "void" and not self._has_final_return(decl.body):
             line, col = self.position(decl)
-            self.add_error("E018", line, col,
-                           f"Function '{decl.name}' may finish without returning")
+            self.add_error(
+                "E018", line, col,
+                f"Function '{decl.name}' may finish without returning"
+            )
 
-        self.current_return_type = previous_return_type
+        self.current_return_type = previous
         self.symbol_table.exit_scope()
 
     def _visit_statement(self, node):
@@ -148,28 +138,19 @@ class SemanticAnalyzer:
 
         if isinstance(node, Block):
             self.symbol_table.enter_scope()
-
             for statement in node.statements:
                 self._visit_statement(statement)
-
             self.symbol_table.exit_scope()
 
         elif isinstance(node, VariableDeclaration):
             line, col = self.position(node)
 
             sym = self.symbol_table.declare_variable(
-                node.name,
-                node.var_type,
-                "local",
-                line,
-                col
+                node.name, node.var_type, "local", line, col
             )
 
             if sym is None:
-                self.add_error(
-                    "E006", line, col,
-                    f"Duplicate variable '{node.name}'"
-                )
+                self.add_error("E006", line, col, f"Duplicate variable '{node.name}'")
 
             if node.initializer is not None:
                 self._visit_expression(node.initializer)
@@ -178,18 +159,12 @@ class SemanticAnalyzer:
             line, col = self.position(node)
 
             sym = self.symbol_table.declare_variable(
-                node.name,
-                node.element_type,
-                "local",
-                line,
-                col, is_array=True
+                node.name, node.element_type, "local",
+                line, col, is_array=True
             )
 
             if sym is None:
-                self.add_error(
-                    "E006", line, col,
-                    f"Duplicate variable '{node.name}'"
-                )
+                self.add_error("E006", line, col, f"Duplicate variable '{node.name}'")
 
         elif isinstance(node, ExpressionStatement):
             self._visit_expression(node.expression)
@@ -197,28 +172,22 @@ class SemanticAnalyzer:
         elif isinstance(node, ReturnStatement):
             self._visit_expression(node.expression)
 
-            actual_type = self._infer_expression_type(node.expression)
-            expected_type = self.current_return_type
+            actual = self._infer_expression_type(node.expression)
+            expected = self.current_return_type
 
-            if expected_type == "void" and node.expression is not None:
+            if expected == "void" and node.expression is not None:
                 line, col = self.position(node)
-                self.add_error(
-                    "E017", line, col,
-                    "Void function cannot return a value"
-                )
+                self.add_error("E017", line, col, "Void function cannot return a value")
 
-            elif expected_type != "void":
+            elif expected != "void":
                 if node.expression is None:
                     line, col = self.position(node)
-                    self.add_error(
-                        "E017", line, col,
-                        f"Function must return '{expected_type}'"
-                    )
-                elif actual_type and actual_type != expected_type:
+                    self.add_error("E017", line, col, f"Function must return '{expected}'")
+                elif actual and actual != expected:
                     line, col = self.position(node)
                     self.add_error(
                         "E017", line, col,
-                        f"Expected return type '{expected_type}', got '{actual_type}'"
+                        f"Expected return type '{expected}', got '{actual}'"
                     )
 
         elif isinstance(node, IfStatement):
@@ -228,7 +197,6 @@ class SemanticAnalyzer:
 
         elif isinstance(node, WhileStatement):
             self._visit_expression(node.condition)
-
             self.loop_depth += 1
             try:
                 self._visit_statement(node.body)
@@ -236,7 +204,6 @@ class SemanticAnalyzer:
                 self.loop_depth -= 1
 
         elif isinstance(node, ForStatement):
-            # The initializer variable belongs to the for-loop scope.
             self.symbol_table.enter_scope()
             try:
                 if isinstance(node.initializer, VariableDeclaration):
@@ -258,34 +225,21 @@ class SemanticAnalyzer:
         elif isinstance(node, BreakStatement):
             if self.loop_depth == 0:
                 line, col = self.position(node)
-                self.add_error(
-                    "E010", line, col,
-                    "'break' statement is only valid inside a loop"
-                )
+                self.add_error("E010", line, col, "'break' statement is only valid inside a loop")
 
         elif isinstance(node, ContinueStatement):
             if self.loop_depth == 0:
                 line, col = self.position(node)
-                self.add_error(
-                    "E011", line, col,
-                    "'continue' statement is only valid inside a loop"
-                )
+                self.add_error("E011", line, col, "'continue' statement is only valid inside a loop")
 
     def _has_final_return(self, node):
-        """Check the SRS requirement for the final top-level return."""
         if not isinstance(node, Block) or not node.statements:
             return False
 
-        last_statement = node.statements[-1]
-
-        return (
-            isinstance(last_statement, ReturnStatement)
-            and last_statement.expression is not None
-        )
+        last = node.statements[-1]
+        return isinstance(last, ReturnStatement) and last.expression is not None
 
     def _infer_expression_type(self, node):
-        """Infer the basic type of an expression."""
-
         if node is None:
             return None
 
@@ -294,6 +248,9 @@ class SemanticAnalyzer:
 
         if isinstance(node, BooleanLiteral):
             return "bool"
+
+        if isinstance(node, StringLiteral):
+            return "string"
 
         if isinstance(node, VariableExpression):
             sym = self.symbol_table.lookup_variable(node.name)
@@ -304,6 +261,8 @@ class SemanticAnalyzer:
             return sym.type_name if sym else None
 
         if isinstance(node, CallExpression):
+            if node.function_name == "printf":
+                return "int"
             sym = self.symbol_table.global_functions.get(node.function_name)
             return sym.return_type if sym else None
 
@@ -331,25 +290,21 @@ class SemanticAnalyzer:
         if isinstance(node, VariableExpression):
             if self.symbol_table.lookup_variable(node.name) is None:
                 line, col = self.position(node)
-                self.add_error(
-                    "E007", line, col,
-                    f"Undeclared variable '{node.name}'"
-                )
+                self.add_error("E007", line, col, f"Undeclared variable '{node.name}'")
 
         elif isinstance(node, ArrayAccess):
             sym = self.symbol_table.lookup_variable(node.array_name)
+
             if sym is None:
                 line, col = self.position(node)
-                self.add_error(
-                    "E007", line, col,
-                    f"Undeclared array '{node.array_name}'"
-                )
+                self.add_error("E007", line, col, f"Undeclared array '{node.array_name}'")
             elif not sym.is_array:
                 line, col = self.position(node)
                 self.add_error("E020", line, col, "Variable is not an array")
+
             self._visit_expression(node.index)
-            index_type = self._infer_expression_type(node.index)
-            if index_type != "int":
+
+            if self._infer_expression_type(node.index) != "int":
                 line, col = self.position(node)
                 self.add_error("E019", line, col, "Array index must be int")
 
@@ -357,115 +312,85 @@ class SemanticAnalyzer:
             self._visit_expression(node.left)
             self._visit_expression(node.right)
 
-            left_type = self._infer_expression_type(node.left)
-            right_type = self._infer_expression_type(node.right)
+            left = self._infer_expression_type(node.left)
+            right = self._infer_expression_type(node.right)
 
-            arithmetic_ops = {"+", "-", "*", "/", "%"}
-            comparison_ops = {"<", "<=", ">", ">="}
-            equality_ops = {"==", "!="}
-            logical_ops = {"&&", "||"}
+            arithmetic = {"+", "-", "*", "/", "%", "<", "<=", ">", ">="}
+            equality = {"==", "!="}
+            logical = {"&&", "||"}
 
-            if node.operator in arithmetic_ops | comparison_ops:
-                if left_type and left_type != "int":
+            if node.operator in arithmetic:
+                if left and left != "int":
                     line, col = self.position(node)
-                    self.add_error(
-                        "E014", line, col,
-                        f"Operator '{node.operator}' requires int operands"
-                    )
-                if right_type and right_type != "int":
+                    self.add_error("E014", line, col, "Operator requires int operands")
+                if right and right != "int":
                     line, col = self.position(node)
-                    self.add_error(
-                        "E014", line, col,
-                        f"Operator '{node.operator}' requires int operands"
-                    )
+                    self.add_error("E014", line, col, "Operator requires int operands")
 
-            elif node.operator in equality_ops | logical_ops:
-                if left_type and right_type and left_type != right_type:
+            elif node.operator in equality | logical:
+                if left and right and left != right:
                     line, col = self.position(node)
-                    self.add_error(
-                        "E014", line, col,
-                        f"Operator '{node.operator}' has incompatible operand types"
-                    )
+                    self.add_error("E014", line, col, "Incompatible operand types")
 
         elif isinstance(node, UnaryExpression):
             self._visit_expression(node.operand)
-
-            operand_type = self._infer_expression_type(node.operand)
-
-            if node.operator == "!" and operand_type and operand_type != "bool":
-                line, col = self.position(node)
-                self.add_error(
-                    "E015", line, col,
-                    "Logical NOT operator '!' requires a bool operand"
-                )
-
-            elif node.operator == "-" and operand_type and operand_type != "int":
-                line, col = self.position(node)
-                self.add_error(
-                    "E015", line, col,
-                    "Unary minus operator '-' requires an int operand"
-                )
 
         elif isinstance(node, AssignmentExpression):
             self._visit_expression(node.target)
             self._visit_expression(node.value)
 
-            target_type = self._infer_expression_type(node.target)
-            value_type = self._infer_expression_type(node.value)
+            target = self._infer_expression_type(node.target)
+            value = self._infer_expression_type(node.value)
 
-            if target_type and value_type and target_type != value_type:
+            if target and value and target != value:
                 line, col = self.position(node)
-                self.add_error(
-                    "E016", line, col,
-                    f"Cannot assign '{value_type}' to '{target_type}'"
-                )
+                self.add_error("E016", line, col, f"Cannot assign '{value}' to '{target}'")
 
         elif isinstance(node, CallExpression):
             line, col = self.position(node)
-            function = self.symbol_table.global_functions.get(
-                node.function_name
-            )
-
-            if function is None:
-                self.add_error(
-                    "E008", line, col,
-                    f"Undeclared function '{node.function_name}'"
-                )
-            elif len(node.arguments) != len(function.param_types):
-                self.add_error(
-                    "E009", line, col,
-                    f"Function '{node.function_name}' expects "
-                    f"{len(function.param_types)} arguments, "
-                    f"but got {len(node.arguments)}"
-                )
 
             for argument in node.arguments:
                 self._visit_expression(argument)
 
-            if function is not None:
-                for index, (argument, expected_type) in enumerate(
-                    zip(node.arguments, function.param_types), start=1
-                ):
-                    actual_type = self._infer_expression_type(argument)
+            if node.function_name == "printf":
+                if not node.arguments or not isinstance(node.arguments[0], StringLiteral):
+                    self.add_error(
+                        "E021", line, col,
+                        "printf requires a string literal as its first argument"
+                    )
+                return
 
-                    if actual_type is not None and actual_type != expected_type:
-                        line, col = self.position(argument)
-                        self.add_error(
-                            "E013", line, col,
-                            f"Argument {index} of function "
-                            f"'{node.function_name}' expects "
-                            f"'{expected_type}', but got '{actual_type}'"
-                        )
+            function = self.symbol_table.global_functions.get(node.function_name)
+
+            if function is None:
+                self.add_error("E008", line, col, f"Undeclared function '{node.function_name}'")
+                return
+
+            if len(node.arguments) != len(function.param_types):
+                self.add_error(
+                    "E009", line, col,
+                    f"Function '{node.function_name}' expects {len(function.param_types)} arguments, "
+                    f"but got {len(node.arguments)}"
+                )
+
+            for index, (argument, expected) in enumerate(
+                zip(node.arguments, function.param_types), start=1
+            ):
+                actual = self._infer_expression_type(argument)
+                if actual is not None and actual != expected:
+                    line, col = self.position(argument)
+                    self.add_error(
+                        "E013", line, col,
+                        f"Argument {index} of '{node.function_name}' expects '{expected}', got '{actual}'"
+                    )
 
 
 def analyze(program_ast, file_path="main.cm"):
-    analyzer = SemanticAnalyzer(file_path)
-    return analyzer.analyze(program_ast)
+    return SemanticAnalyzer(file_path).analyze(program_ast)
 
 
 def dump_symbols(semantic_result):
     print("--- Symbol Table Dump ---")
-
     for name, sym in semantic_result.symbol_table.global_functions.items():
         print(
             f"Function: {name} | Return: {sym.return_type} | "

@@ -1,11 +1,16 @@
 
 from flask import Flask, jsonify, render_template, request
+from pathlib import Path
+import subprocess
 
 from compiler import compile_source, CompilerError
 from lexer import tokenize
+from compiler import Compiler
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 100 * 1024
+
+compiler = Compiler()
 
 
 @app.route("/")
@@ -15,24 +20,16 @@ def index():
 
 @app.route("/api/compile", methods=["POST"])
 def compile_code():
-
     data = request.get_json(silent=True) or {}
     source = data.get("source", "")
 
     if not isinstance(source, str):
-        return jsonify({
-            "success": False,
-            "error": "Source code must be text."
-        }), 400
+        return jsonify({"success": False, "error": "Source code must be text."}), 400
 
     if not source.strip():
-        return jsonify({
-            "success": False,
-            "error": "Please enter some C Minor code."
-        }), 400
+        return jsonify({"success": False, "error": "Please enter some C Minor code."}), 400
 
     try:
-        # Lexical Analysis
         tokens = tokenize(source)
 
         token_data = [
@@ -45,48 +42,74 @@ def compile_code():
             for token in tokens
         ]
 
-        # Compilation pipeline
-        ast, semantic_result, ir_program, backend_ir = (
-            compile_source(source, "online_input.cminor")
+        ast, semantic_result, ir_program, backend_ir = compile_source(
+            source, "online_input.cminor"
         )
 
-        # Semantic diagnostics
-        diagnostics = []
+        diagnostics = [
+            {
+                "code": getattr(item, "code", ""),
+                "severity": getattr(item, "severity", "ERROR"),
+                "line": getattr(item, "line", 0),
+                "column": getattr(item, "column", 0),
+                "message": getattr(item, "message", str(item))
+            }
+            for item in getattr(semantic_result, "diagnostics", [])
+        ]
 
-        if semantic_result:
-            diagnostics = [
-                {
-                    "code": getattr(item, "code", ""),
-                    "severity": getattr(item, "severity", "ERROR"),
-                    "line": getattr(item, "line", 0),
-                    "column": getattr(item, "column", 0),
-                    "message": getattr(item, "message", str(item))
-                }
-                for item in getattr(
-                    semantic_result, "diagnostics", []
-                )
-            ]
+        result = compiler.compile(source, "online_input.cminor")
 
-        # Student IR representation
-        student_ir = repr(ir_program)
+        if not result.success:
+            error = "\n".join(result.diagnostics) or "Compilation failed."
+            return jsonify({
+                "success": False,
+                "error": error,
+                "tokens": token_data,
+                "ast": str(ast),
+                "diagnostics": diagnostics,
+                "errors": [error],
+                "warnings": [],
+                "ir": repr(ir_program),
+                "qbe": backend_ir,
+                "output": ""
+            })
+
+        if not result.executable:
+            raise CompilerError("Executable was not generated.")
+
+        # LOCAL TESTING ONLY. Do not expose unrestricted execution on Render.
+        try:
+            execution = subprocess.run(
+                [result.executable],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                cwd=str(Path(result.executable).resolve().parent)
+            )
+        except subprocess.TimeoutExpired:
+            raise CompilerError("Program execution timed out.")
+
+        if execution.returncode != 0:
+            raise CompilerError(
+                execution.stderr.strip() or
+                f"Program exited with status {execution.returncode}."
+            )
 
         return jsonify({
             "success": True,
-            "stage": "completed",
             "tokens": token_data,
             "ast": str(ast),
             "diagnostics": diagnostics,
             "errors": [],
             "warnings": [],
-            "ir": student_ir,
+            "ir": repr(ir_program),
             "qbe": backend_ir,
-            "executable": None
+            "output": execution.stdout
         })
 
     except CompilerError as error:
         return jsonify({
             "success": False,
-            "stage": "compilation",
             "error": str(error),
             "errors": [str(error)],
             "warnings": [],
@@ -95,15 +118,13 @@ def compile_code():
             "diagnostics": [],
             "ir": "",
             "qbe": "",
-            "executable": None
+            "output": ""
         })
 
     except Exception as error:
-        app.logger.exception("Compilation failed")
-
+        app.logger.exception("Compiler request failed")
         return jsonify({
             "success": False,
-            "stage": "server",
             "error": str(error),
             "errors": [str(error)],
             "warnings": [],
@@ -112,7 +133,7 @@ def compile_code():
             "diagnostics": [],
             "ir": "",
             "qbe": "",
-            "executable": None
+            "output": ""
         }), 500
 
 
@@ -125,8 +146,4 @@ def request_too_large(error):
 
 
 if __name__ == "__main__":
-    app.run(
-        host="0.0.0.0",
-        port=5000,
-        debug=False
-    )
+    app.run(host="0.0.0.0", port=5000, debug=False)

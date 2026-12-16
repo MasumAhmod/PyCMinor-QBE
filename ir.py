@@ -1,6 +1,7 @@
-#ir
+
 from dataclasses import dataclass, field
 from typing import List, Optional
+
 
 @dataclass
 class IRInstruction:
@@ -11,6 +12,7 @@ class IRInstruction:
     extra: Optional[str] = None
     source_line: int = 0
 
+
 @dataclass
 class IRFunction:
     name: str
@@ -18,23 +20,30 @@ class IRFunction:
     params: List[str]
     instructions: List[IRInstruction] = field(default_factory=list)
 
+
 @dataclass
 class IRProgram:
     functions: List[IRFunction] = field(default_factory=list)
+    strings: dict = field(default_factory=dict)
 
-def generate_ir(program_ast, semantic_result) -> IRProgram:
-    if not semantic_result.ok:
-        raise ValueError("Cannot generate IR when semantic errors exist.")
-    return IRProgram()
 
 def dump_ir(ir_program: IRProgram):
     print("--- Student IR Dump ---")
+
+    for key, value in ir_program.strings.items():
+        print(f"{key} = STRING {value!r}")
+
     for fn in ir_program.functions:
         print(f"function {fn.return_type} ${fn.name}({', '.join(fn.params)}):")
+
         for instr in fn.instructions:
             if instr.op == "LABEL":
                 print(f"  {instr.a}:")
             else:
-                dst_str = f"{instr.dst} = " if instr.dst else ""
-                args = [x for x in [instr.a, instr.b, instr.extra] if x is not None]
-                print(f"    {dst_str}{instr.op} {', '.join(args)}")
+                dst = f"{instr.dst} = " if instr.dst else ""
+                args = [
+                    item for item in
+                    (instr.a, instr.b, instr.extra)
+                    if item is not None
+                ]
+                print(f"    {dst}{instr.op} {', '.join(args)}")

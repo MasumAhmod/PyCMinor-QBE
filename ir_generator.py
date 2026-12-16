@@ -1,13 +1,13 @@
 
 from ir import IRInstruction, IRFunction, IRProgram
 from ast_nodes import (
-    Program, Function, FunctionPrototype, Block,
+    Function, FunctionPrototype, Block,
     VariableDeclaration, ExpressionStatement, ReturnStatement,
     IfStatement, WhileStatement, ForStatement,
     BreakStatement, ContinueStatement,
     BinaryExpression, UnaryExpression, AssignmentExpression,
-    VariableExpression, IntegerLiteral, BooleanLiteral,
-    CallExpression
+    VariableExpression, IntegerLiteral, StringLiteral,
+    BooleanLiteral, CallExpression
 )
 
 
@@ -17,6 +17,7 @@ class IRGenerator:
         self.function = None
         self.temp_count = 0
         self.label_count = 0
+        self.string_count = 0
         self.loop_stack = []
         self.function_returns = {}
 
@@ -29,6 +30,12 @@ class IRGenerator:
         return f"{prefix}{self.label_count}"
 
     def emit(self, op, dst=None, a=None, b=None, extra=None, line=0):
+        # Prevent emitting instructions outside a function.
+        if self.function is None:
+            raise RuntimeError(
+                "Cannot emit instruction outside a function."
+            )
+
         self.function.instructions.append(
             IRInstruction(op, dst, a, b, extra, line)
         )
@@ -51,19 +58,17 @@ class IRGenerator:
         self.label_count = 0
         self.loop_stack = []
 
-        params = [
-            p.name if hasattr(p, "name") else str(p)
-            for p in node.parameters
-        ]
+        params = [p.name for p in node.parameters]
 
         self.function = IRFunction(
-            node.name,
-            node.return_type,
-            params
+            node.name, node.return_type, params
         )
 
         self.program.functions.append(self.function)
         self.statement(node.body)
+
+        # Clear the current function after generation.
+        self.function = None
 
     def statement(self, node):
         if node is None:
@@ -108,7 +113,6 @@ class IRGenerator:
             end_label = self.label("endwhile")
 
             self.emit("LABEL", a=condition_label)
-
             condition = self.expression(node.condition)
             self.emit("JZ", a=condition, b=end_label)
 
@@ -180,6 +184,12 @@ class IRGenerator:
         if isinstance(node, BooleanLiteral):
             return "1" if node.value else "0"
 
+        if isinstance(node, StringLiteral):
+            self.string_count += 1
+            name = f"str_{self.string_count}"
+            self.program.strings[name] = node.value
+            return f"@{name}"
+
         if isinstance(node, VariableExpression):
             return node.name
 
@@ -190,9 +200,7 @@ class IRGenerator:
                 self.emit("STORE", node.target.name, value)
                 return value
 
-            raise TypeError(
-                "Array assignment is not supported by this backend."
-            )
+            raise TypeError("Array assignment is not supported.")
 
         if isinstance(node, UnaryExpression):
             operand = self.expression(node.operand)
@@ -217,7 +225,6 @@ class IRGenerator:
         if isinstance(node, BinaryExpression):
             result = self.temp()
 
-            # Short-circuit AND
             if node.operator == "&&":
                 false_label = self.label("and_false")
                 end_label = self.label("and_end")
@@ -230,14 +237,12 @@ class IRGenerator:
 
                 self.emit("MOV", result, "1")
                 self.emit("JMP", a=end_label)
-
                 self.emit("LABEL", a=false_label)
                 self.emit("MOV", result, "0")
                 self.emit("LABEL", a=end_label)
 
                 return result
 
-            # Short-circuit OR
             if node.operator == "||":
                 right_label = self.label("or_right")
                 true_label = self.label("or_true")
@@ -247,7 +252,6 @@ class IRGenerator:
                 left = self.expression(node.left)
                 self.emit("JZ", a=left, b=right_label)
                 self.emit("JMP", a=true_label)
-
                 self.emit("LABEL", a=right_label)
 
                 right = self.expression(node.right)
@@ -257,7 +261,6 @@ class IRGenerator:
                 self.emit("LABEL", a=true_label)
                 self.emit("MOV", result, "1")
                 self.emit("JMP", a=end_label)
-
                 self.emit("LABEL", a=false_label)
                 self.emit("MOV", result, "0")
                 self.emit("LABEL", a=end_label)
@@ -293,9 +296,24 @@ class IRGenerator:
 
         if isinstance(node, CallExpression):
             arguments = [
-                self.expression(argument)
-                for argument in node.arguments
+                self.expression(arg)
+                for arg in node.arguments
             ]
+
+            if node.function_name == "printf":
+                if not arguments:
+                    raise ValueError(
+                        "printf requires a format string."
+                    )
+
+                self.emit(
+                    "PRINTF",
+                    self.temp(),
+                    arguments[0],
+                    extra="|".join(arguments[1:])
+                )
+
+                return None
 
             returns_value = (
                 self.function_returns.get(
@@ -309,7 +327,7 @@ class IRGenerator:
                 "CALL",
                 result,
                 node.function_name,
-                extra=",".join(arguments)
+                extra="|".join(arguments)
             )
 
             return result

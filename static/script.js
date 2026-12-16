@@ -25,10 +25,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    function showMessage(message) {
-        setOutput(messages, message);
-    }
-
     function formatTokens(data) {
         if (!Array.isArray(data) || data.length === 0) {
             return "No tokens available.";
@@ -37,34 +33,28 @@ document.addEventListener("DOMContentLoaded", () => {
         const header = "TYPE\tVALUE\tLINE\tCOLUMN\n";
         const separator = "-".repeat(65) + "\n";
 
-        const rows = data.map(token =>
+        return header + separator + data.map(token =>
             `${token.type}\t${token.value}\t${token.line}\t${token.column}`
-        );
-
-        return header + separator + rows.join("\n");
+        ).join("\n");
     }
 
     function formatDiagnostics(data, errors, warnings) {
         let output = "";
 
         if (Array.isArray(errors) && errors.length) {
-            output += "ERRORS\n";
-            output += "======\n";
+            output += "ERRORS\n======\n";
             output += errors.map(item => `ERROR: ${item}`).join("\n");
             output += "\n\n";
         }
 
         if (Array.isArray(warnings) && warnings.length) {
-            output += "WARNINGS\n";
-            output += "========\n";
+            output += "WARNINGS\n========\n";
             output += warnings.map(item => `WARNING: ${item}`).join("\n");
             output += "\n\n";
         }
 
         if (Array.isArray(data) && data.length) {
-            output += "SEMANTIC DIAGNOSTICS\n";
-            output += "====================\n";
-
+            output += "SEMANTIC DIAGNOSTICS\n====================\n";
             output += data.map(item =>
                 `${item.severity || "INFO"}: ${item.code || ""}\n` +
                 `Line: ${item.line || 0}, Column: ${item.column || 0}\n` +
@@ -77,7 +67,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function displayResult(data) {
         if (!data || typeof data !== "object") {
-            showMessage("Invalid response received from server.");
+            setOutput(messages, "Invalid response received from server.");
             return;
         }
 
@@ -91,24 +81,21 @@ document.addEventListener("DOMContentLoaded", () => {
         setOutput(qbe, data.qbe || "No QBE output available.");
 
         if (data.success) {
-            showMessage(
-                "Compilation successful!\n\n" +
-                `Stage: ${data.stage || "completed"}\n\n` +
-                `Executable: ${data.executable || "Generated successfully."}`
-            );
+            // Successful execution: only show the program's stdout.
+            setOutput(messages, data.output || "");
 
             if (compileStatus) {
                 compileStatus.textContent = "Compilation successful";
             }
         } else {
-            const errors = Array.isArray(data.errors) ? data.errors : [];
-
-            showMessage(
-                "Compilation failed.\n\n" +
-                `Stage: ${data.stage || "unknown"}\n\n` +
-                (errors.length
-                    ? errors.join("\n\n")
-                    : data.error || "Unknown compilation error.")
+            // Failed compilation/execution: show the error.
+            setOutput(
+                messages,
+                data.error || (
+                    Array.isArray(data.errors)
+                        ? data.errors.join("\n")
+                        : "Compilation or execution failed."
+                )
             );
 
             if (compileStatus) {
@@ -123,19 +110,19 @@ document.addEventListener("DOMContentLoaded", () => {
         const source = editor.value;
 
         if (!source.trim()) {
-            showMessage("Please enter some C Minor code.");
+            setOutput(messages, "Please enter some C Minor code.");
             return;
         }
 
         isCompiling = true;
         compileButton.disabled = true;
-        compileButton.textContent = "Compiling...";
+        compileButton.textContent = "Running...";
 
         if (compileStatus) {
-            compileStatus.textContent = "Compiling...";
+            compileStatus.textContent = "Running...";
         }
 
-        showMessage("Compilation in progress...");
+        setOutput(messages, "");
 
         try {
             const response = await fetch("/api/compile", {
@@ -143,23 +130,14 @@ document.addEventListener("DOMContentLoaded", () => {
                 headers: {
                     "Content-Type": "application/json"
                 },
-                body: JSON.stringify({ source: source })
+                body: JSON.stringify({ source })
             });
 
             const data = await response.json();
-
             displayResult(data);
 
-            if (!response.ok && data.success !== false) {
-                throw new Error(`Server error: ${response.status}`);
-            }
-
         } catch (error) {
-            console.error("Compiler request error:", error);
-
-            showMessage(
-                "Request failed:\n\n" + error.message
-            );
+            setOutput(messages, error.message || "Request failed.");
 
             if (compileStatus) {
                 compileStatus.textContent = "Request failed";
@@ -182,7 +160,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function clearOutput() {
-        setOutput(messages, "Welcome to PyCMinor Online Compiler.\n\nWrite your C Minor program and click Compile.");
+        setOutput(messages, "");
         setOutput(tokens, "");
         setOutput(ast, "");
         setOutput(diagnostics, "");
@@ -197,13 +175,8 @@ document.addEventListener("DOMContentLoaded", () => {
     function switchTab(button) {
         const target = button.dataset.tab;
 
-        tabButtons.forEach(tab => {
-            tab.classList.remove("active");
-        });
-
-        outputPanels.forEach(panel => {
-            panel.classList.remove("active");
-        });
+        tabButtons.forEach(tab => tab.classList.remove("active"));
+        outputPanels.forEach(panel => panel.classList.remove("active"));
 
         button.classList.add("active");
 
@@ -243,7 +216,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    // Update editor line information.
     editor.addEventListener("input", () => {
         const position = editor.selectionStart;
         const beforeCursor = editor.value.substring(0, position);
@@ -259,7 +231,5 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    showMessage(
-        "Welcome to PyCMinor Online Compiler.\n\nWrite your C Minor program and click Compile."
-    );
+    setOutput(messages, "");
 });
