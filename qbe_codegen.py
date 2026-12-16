@@ -1,3 +1,4 @@
+
 """Generate QBE IL from the project's intermediate representation."""
 
 import re
@@ -29,6 +30,7 @@ class QBECodeGenerator:
             return text
 
         safe = re.sub(r"[^A-Za-z0-9_]", "_", text)
+
         if not safe or safe[0].isdigit():
             safe = "v_" + safe
 
@@ -118,6 +120,7 @@ class QBECodeGenerator:
                     "DIV": "div",
                     "MOD": "rem",
                 }
+
                 self.emit(
                     f"{dst} =w {operations[op]} {a}, {b}"
                 )
@@ -131,6 +134,7 @@ class QBECodeGenerator:
                     "LE": "cslew",
                     "GE": "csgew",
                 }
+
                 self.emit(
                     f"{dst} =w {operations[op]} {a}, {b}"
                 )
@@ -143,6 +147,7 @@ class QBECodeGenerator:
 
             elif op == "JZ":
                 continuation = self.fresh_label()
+
                 self.emit(
                     f"jnz {a}, {continuation}, @{ins.b}"
                 )
@@ -157,6 +162,7 @@ class QBECodeGenerator:
                     self.emit("ret")
                 else:
                     self.emit(f"ret {a}")
+
                 block_terminated = True
 
             elif op == "CALL":
@@ -165,11 +171,18 @@ class QBECodeGenerator:
                 if ins.extra:
                     for item in ins.extra.split(","):
                         item = item.strip()
+
                         if item:
-                            args.append(f"w {self.value(item)}")
+                            args.append(
+                                f"w {self.value(item)}"
+                            )
 
                 call = f"call ${ins.a}({', '.join(args)})"
-                self.emit(f"{dst} =w {call}" if dst else call)
+
+                if dst:
+                    self.emit(f"{dst} =w {call}")
+                else:
+                    self.emit(call)
 
             else:
                 raise QBECodegenError(

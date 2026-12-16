@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -121,6 +120,12 @@ class IntegerLiteral(ASTNode):
     value: int
 
 
+# String literal (decoded string contents, without quotation marks)
+@dataclass
+class StringLiteral(ASTNode):
+    value: str
+
+
 # Boolean literal
 @dataclass
 class BooleanLiteral(ASTNode):
@@ -136,7 +141,6 @@ class CallExpression(ASTNode):
 
 # Print AST in a readable tree format
 def print_ast(node: Optional[ASTNode], indent: int = 0) -> None:
-
     if node is None:
         print(" " * indent + "None")
         return
@@ -192,7 +196,6 @@ def print_ast(node: Optional[ASTNode], indent: int = 0) -> None:
         print_ast(node.condition, indent + 4)
         print(prefix + "  Then:")
         print_ast(node.then_branch, indent + 4)
-
         if node.else_branch is not None:
             print(prefix + "  Else:")
             print_ast(node.else_branch, indent + 4)
@@ -226,6 +229,9 @@ def print_ast(node: Optional[ASTNode], indent: int = 0) -> None:
     elif isinstance(node, IntegerLiteral):
         print(prefix + f"IntegerLiteral: {node.value}")
 
+    elif isinstance(node, StringLiteral):
+        print(prefix + f"StringLiteral: {node.value!r}")
+
     elif isinstance(node, BooleanLiteral):
         print(prefix + f"BooleanLiteral: {node.value}")
 
@@ -240,7 +246,6 @@ def print_ast(node: Optional[ASTNode], indent: int = 0) -> None:
 
 # Simple manual test
 if __name__ == "__main__":
-
     program = Program(
         declarations=[
             Function(
@@ -249,20 +254,20 @@ if __name__ == "__main__":
                 parameters=[],
                 body=Block(
                     statements=[
-                        VariableDeclaration(
-                            var_type="int",
-                            name="x",
-                            initializer=IntegerLiteral(10)
+                        ExpressionStatement(
+                            expression=CallExpression(
+                                function_name="print",
+                                arguments=[StringLiteral("HI")]
+                            )
                         ),
                         ReturnStatement(
-                            expression=VariableExpression("x")
+                            expression=IntegerLiteral(0)
                         )
                     ]
                 )
             )
         ]
     )
-
     print_ast(program)
 
 
