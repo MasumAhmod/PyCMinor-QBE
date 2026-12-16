@@ -1,5 +1,5 @@
 
-from dataclasses import dataclass
+from dataclasses import dataclass #generate __repr__()
 from typing import List
 
 
@@ -17,8 +17,8 @@ class Token:
 
     def __repr__(self):
         return (
-            f"Token({self.type}, {self.value!r}, "
-            f"line={self.line}, column={self.column})"
+            f"Token({self.type}, {self.value!r}, " #token catagory , matching token
+            f"line={self.line}, column={self.column})" # which line and column the token is on
         )
 
 
@@ -103,9 +103,9 @@ SEPARATORS = {
 class Lexer:
     """Handwritten lexer for the CMinor language."""
 
-    def __init__(self, source_code: str):
+    def __init__(self, source_code: str): #constructor creating lexer class
         self.source = source_code
-
+        #defining them
         self.position = 0
         self.line = 1
         self.column = 1
