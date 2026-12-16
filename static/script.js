@@ -71,28 +71,50 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
+        // Update compiler output tabs.
         setOutput(tokens, formatTokens(data.tokens));
         setOutput(ast, data.ast || "No AST available.");
+
         setOutput(
             diagnostics,
-            formatDiagnostics(data.diagnostics, data.errors, data.warnings)
+            formatDiagnostics(
+                data.diagnostics,
+                data.errors,
+                data.warnings
+            )
         );
+
         setOutput(ir, data.ir || "No Student IR available.");
         setOutput(qbe, data.qbe || "No QBE output available.");
 
         if (data.success) {
-            // Successful execution: only show the program's stdout.
-            setOutput(messages, data.output || "");
+
+            // Show the program's printed output first.
+            let programOutput = data.output ?? "";
+
+            // If the program printed nothing, show its nonzero exit code.
+            if (
+                programOutput.trim() === "" &&
+                data.exit_code !== undefined &&
+                data.exit_code !== null &&
+                Number(data.exit_code) !== 0
+            ) {
+                programOutput = String(data.exit_code);
+            }
+
+            setOutput(messages, programOutput);
 
             if (compileStatus) {
                 compileStatus.textContent = "Compilation successful";
             }
+
         } else {
-            // Failed compilation/execution: show the error.
+
+            // Compilation or execution failed.
             setOutput(
                 messages,
                 data.error || (
-                    Array.isArray(data.errors)
+                    Array.isArray(data.errors) && data.errors.length
                         ? data.errors.join("\n")
                         : "Compilation or execution failed."
                 )
@@ -115,6 +137,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         isCompiling = true;
+
         compileButton.disabled = true;
         compileButton.textContent = "Running...";
 
@@ -134,10 +157,18 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
             const data = await response.json();
+
+            if (!response.ok && !data.error && !data.errors) {
+                data.error = `Server error: ${response.status}`;
+            }
+
             displayResult(data);
 
         } catch (error) {
-            setOutput(messages, error.message || "Request failed.");
+            setOutput(
+                messages,
+                error.message || "Request failed."
+            );
 
             if (compileStatus) {
                 compileStatus.textContent = "Request failed";
@@ -145,6 +176,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         } finally {
             isCompiling = false;
+
             compileButton.disabled = false;
             compileButton.textContent = "Compile";
         }
@@ -175,8 +207,13 @@ document.addEventListener("DOMContentLoaded", () => {
     function switchTab(button) {
         const target = button.dataset.tab;
 
-        tabButtons.forEach(tab => tab.classList.remove("active"));
-        outputPanels.forEach(panel => panel.classList.remove("active"));
+        tabButtons.forEach(tab => {
+            tab.classList.remove("active");
+        });
+
+        outputPanels.forEach(panel => {
+            panel.classList.remove("active");
+        });
 
         button.classList.add("active");
 
@@ -187,15 +224,22 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    // Button events.
     compileButton.addEventListener("click", compileCode);
     clearButton.addEventListener("click", clearEditor);
     clearOutputButton.addEventListener("click", clearOutput);
 
+    // Tab events.
     tabButtons.forEach(button => {
-        button.addEventListener("click", () => switchTab(button));
+        button.addEventListener("click", () => {
+            switchTab(button);
+        });
     });
 
+    // Editor keyboard shortcuts.
     editor.addEventListener("keydown", event => {
+
+        // Tab key inserts four spaces.
         if (event.key === "Tab") {
             event.preventDefault();
 
@@ -210,14 +254,17 @@ document.addEventListener("DOMContentLoaded", () => {
             editor.selectionStart = editor.selectionEnd = start + 4;
         }
 
+        // Ctrl + Enter compiles the program.
         if (event.ctrlKey && event.key === "Enter") {
             event.preventDefault();
             compileCode();
         }
     });
 
+    // Editor line and column information.
     editor.addEventListener("input", () => {
         const position = editor.selectionStart;
+
         const beforeCursor = editor.value.substring(0, position);
         const lines = beforeCursor.split("\n");
 
@@ -231,5 +278,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
+    // Initial state.
     setOutput(messages, "");
 });
