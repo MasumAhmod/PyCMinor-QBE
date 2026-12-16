@@ -27,38 +27,33 @@ class CompilationResult:
 
 
 def find_qbe():
-    # Prefer the newly built QBE 1.3 installation.
+    # QBE 1.3 - verified installation on this system.
+    qbe_13 = Path(
+        r"C:\msys64\home\HP\qbe-1.3-src\qbe.exe"
+    )
+
+    if qbe_13.is_file():
+        return str(qbe_13)
+
+    # Other possible QBE 1.3 locations.
     candidates = [
         Path.home() / "qbe-1.3-src" / "qbe.exe",
         Path.home() / "qbe-1.3-src" / "qbe",
-        Path("C:/msys64/home/HP/qbe-1.3-src/qbe.exe"),
-        Path("C:/msys64/home/HP/qbe-1.3-src/qbe"),
     ]
 
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
 
-    # Check PATH after checking the QBE 1.3 installation.
+    # Check PATH.
     qbe = shutil.which("qbe")
 
     if qbe:
         return qbe
 
-    # Old QBE installation as a fallback.
-    old_candidates = [
-        Path.home() / "qbe" / "qbe.exe",
-        Path.home() / "qbe" / "qbe",
-        Path("C:/msys64/home/HP/qbe/qbe.exe"),
-        Path("C:/msys64/home/HP/qbe/qbe"),
-    ]
-
-    for candidate in old_candidates:
-        if candidate.is_file():
-            return str(candidate)
-
     raise CompilerError(
-        "QBE backend not found. Install QBE 1.3 and check its path."
+        "QBE backend not found. "
+        "Install QBE 1.3 and check its path."
     )
 
 
@@ -68,7 +63,7 @@ def find_gcc():
     if gcc:
         return gcc
 
-    # MSYS2 UCRT64 fallback.
+    # MSYS2 UCRT64 GCC.
     candidates = [
         Path("C:/msys64/ucrt64/bin/gcc.exe"),
         Path("C:/msys64/usr/bin/gcc.exe"),
@@ -88,6 +83,7 @@ def get_qbe_target():
     system = platform.system().lower()
 
     if machine in ("amd64", "x86_64"):
+
         if system == "windows":
             return "amd64_win"
 
@@ -97,6 +93,7 @@ def get_qbe_target():
         return "amd64_sysv"
 
     if machine in ("arm64", "aarch64"):
+
         if system == "darwin":
             return "arm64_apple"
 
@@ -169,7 +166,8 @@ class Compiler:
 
         try:
             _, _, _, backend_ir = compile_source(
-                source, filename
+                source,
+                filename
             )
 
             qbe = find_qbe()
@@ -196,7 +194,7 @@ class Compiler:
                     encoding="utf-8"
                 )
 
-                # QBE compilation
+                # QBE compilation.
                 stage = "QBE"
 
                 qbe_result = subprocess.run(
@@ -215,10 +213,11 @@ class Compiler:
 
                 if qbe_result.returncode != 0:
                     raise CompilerError(
-                        qbe_result.stderr or "QBE compilation failed."
+                        qbe_result.stderr
+                        or "QBE compilation failed."
                     )
 
-                # GCC linking
+                # GCC linking.
                 stage = "GCC"
 
                 gcc_result = subprocess.run(
@@ -235,10 +234,11 @@ class Compiler:
 
                 if gcc_result.returncode != 0:
                     raise CompilerError(
-                        gcc_result.stderr or "GCC linking failed."
+                        gcc_result.stderr
+                        or "GCC linking failed."
                     )
 
-                # Save executable
+                # Save executable.
                 persistent_dir = Path("build")
                 persistent_dir.mkdir(exist_ok=True)
 
