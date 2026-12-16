@@ -1,314 +1,292 @@
-"""
-PyCMinor-QBE Compiler
-=====================
-
-Complete compilation pipeline:
-
-1. Lexical Analysis
-2. Syntax Analysis and AST Generation
-3. Semantic Analysis
-4. QBE Intermediate Representation Generation
-5. QBE Native Code Generation
-6. Executable Linking
-"""
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, List, Optional
+import shutil
+import subprocess
 
-from lexer import tokenize, LexerError, Token
-from parser import parse_tokens, ParserError
-import semantic as semantic_module
-from ir_generator import IRGenerator
-from qbe_codegen import QBECodeGenerator
+from parser import parse
+from semantic import analyze
+from ir_generator import generate_ir
+from qbe_codegen import generate_qbe
+
+
+class CompilerError(Exception):
+    """Raised when compilation fails."""
 
 
 @dataclass
 class CompilationResult:
-    """Stores the result of a complete compilation operation."""
-
-    success: bool = False
-    stage: str = "not_started"
-    source_file: str = "main.cminor"
-
-    tokens: List[Token] = field(default_factory=list)
-    ast: Optional[Any] = None
-    semantic_result: Optional[Any] = None
-
-    errors: List[str] = field(default_factory=list)
-    warnings: List[str] = field(default_factory=list)
-
-    ir: Optional[str] = None
-    qbe_code: Optional[str] = None
-    executable: Optional[str] = None
-
-    @property
-    def ok(self) -> bool:
-        return self.success
+    success: bool
+    stage: str
+    ir: str = ""
+    executable: str | None = None
+    diagnostics: list[str] = field(default_factory=list)
 
     def formatted_output(self) -> str:
-        lines = [
-            "========== PyCMinor-QBE Compiler ==========",
-            f"Source: {self.source_file}",
-            f"Stage: {self.stage}",
-            "",
-            (
-                "Compilation successful."
-                if self.success
-                else "Compilation failed."
-            )
-        ]
-
-        if self.errors:
-            lines.append("\nErrors:")
-            lines.extend(f"  ERROR: {error}" for error in self.errors)
-
-        if self.warnings:
-            lines.append("\nWarnings:")
-            lines.extend(f"  WARNING: {warning}" for warning in self.warnings)
-
         if self.success:
-            lines.extend([
-                "",
-                "Lexical Analysis: SUCCESS",
-                "Syntax Analysis: SUCCESS",
-                "Semantic Analysis: SUCCESS",
-                "IR Generation: SUCCESS",
-                "QBE Code Generation: SUCCESS",
-                "Executable Generation: SUCCESS"
-            ])
+            return "Compilation successful."
+        return "\n".join(self.diagnostics) or "Compilation failed."
 
-            if self.executable:
-                lines.append(f"Executable: {self.executable}")
 
-        return "\n".join(lines)
+def find_qbe() -> str:
+    qbe = shutil.which("qbe")
+    if qbe:
+        return qbe
+
+    home = Path.home()
+    for candidate in (
+        home / "qbe" / "qbe.exe",
+        home / "qbe" / "qbe",
+    ):
+        if candidate.is_file():
+            return str(candidate)
+
+    raise CompilerError("QBE backend not found. Add QBE to PATH.")
+
+
+def find_gcc() -> str:
+    gcc = shutil.which("gcc")
+    if not gcc:
+        raise CompilerError("GCC not found. Add GCC to PATH.")
+    return gcc
+
+
+def compile_source(source, filename="input.cm"):
+    """Run frontend, semantic analysis, IR and QBE generation."""
+
+    try:
+        ast = parse(source)
+    except Exception as exc:
+        raise CompilerError(f"Parsing failed: {exc}") from exc
+
+    try:
+        semantic_result = analyze(ast, filename)
+    except Exception as exc:
+        raise CompilerError(
+            f"Semantic analysis failed: {exc}"
+        ) from exc
+
+    if not semantic_result.ok:
+        messages = [
+            f"{d.code}: {d.message}"
+            for d in semantic_result.diagnostics
+        ]
+        raise CompilerError("\n".join(messages))
+
+    try:
+        ir_program = generate_ir(ast, semantic_result)
+        backend_ir = generate_qbe(ir_program)
+    except Exception as exc:
+        raise CompilerError(
+            f"Code generation failed: {exc}"
+        ) from exc
+
+    return ast, semantic_result, ir_program, backend_ir
 
 
 class Compiler:
-    """Main controller for the PyCMinor compiler."""
+    """Compiler interface for GUI and CLI."""
 
-    def __init__(self, output_directory: Optional[str] = None):
-        self.last_result: Optional[CompilationResult] = None
-        self.output_directory = (
-            Path(output_directory)
-            if output_directory
-            else Path.cwd() / "output"
-        )
-
-    def _finish(self, result: CompilationResult) -> CompilationResult:
-        self.last_result = result
-        return result
+    def __init__(self, output_dir="build"):
+        self.output_dir = Path(output_dir)
 
     def compile(
         self,
-        source_code: str,
-        source_file: str = "main.cminor"
+        source=None,
+        filename="program.cminor",
+        source_code=None,
+        source_file=None,
+        **kwargs
     ) -> CompilationResult:
-        result = CompilationResult(source_file=source_file)
 
-        if not isinstance(source_code, str):
-            result.stage = "validation"
-            result.errors.append("Source code must be a string.")
-            return self._finish(result)
+        stage = "parsing"
+        backend_ir = ""
 
-        if not source_code.strip():
-            result.stage = "validation"
-            result.errors.append("Source code is empty.")
-            return self._finish(result)
-
-        # 1. Lexical analysis
-        result.stage = "lexical_analysis"
         try:
-            result.tokens = tokenize(source_code)
-        except LexerError as error:
-            result.errors.append(str(error))
-            return self._finish(result)
-        except Exception as error:
-            result.errors.append(
-                f"Unexpected lexical analysis error: {error}"
-            )
-            return self._finish(result)
+            if source_code is not None:
+                source = source_code
 
-        # 2. Syntax analysis and AST generation
-        result.stage = "syntax_analysis"
-        try:
-            result.ast = parse_tokens(result.tokens)
-        except ParserError as error:
-            result.errors.append(str(error))
-            return self._finish(result)
-        except Exception as error:
-            result.errors.append(
-                f"Unexpected syntax analysis error: {error}"
-            )
-            return self._finish(result)
+            if source_file is not None:
+                filename = source_file
 
-        # 3. Semantic analysis
-        result.stage = "semantic_analysis"
-        try:
-            analyzer_class = getattr(
-                semantic_module, "SemanticAnalyzer", None
-            )
-            if analyzer_class is None:
-                raise ImportError(
-                    "SemanticAnalyzer was not found in semantic.py."
+            if "filename" in kwargs:
+                filename = kwargs.pop("filename")
+
+            if kwargs:
+                raise TypeError(
+                    f"Unexpected arguments: {', '.join(kwargs)}"
                 )
 
-            analyzer = analyzer_class(file_path=source_file)
-            semantic_result = analyzer.analyze(result.ast)
+            if source is None:
+                raise CompilerError("No source code provided.")
 
-            if semantic_result is None:
-                result.errors.append(
-                    "Semantic analyzer returned no result."
-                )
-                return self._finish(result)
+            _, _, _, backend_ir = compile_source(
+                source,
+                str(filename)
+            )
 
-            result.semantic_result = semantic_result
+            qbe = find_qbe()
+            gcc = find_gcc()
 
-            for diagnostic in getattr(
-                semantic_result, "diagnostics", []
-            ):
-                message = (
-                    f"{getattr(diagnostic, 'file', source_file)}:"
-                    f"{getattr(diagnostic, 'line', 0)}:"
-                    f"{getattr(diagnostic, 'column', 0)}: "
-                    f"{getattr(diagnostic, 'code', 'SEMANTIC')}: "
-                    f"{getattr(diagnostic, 'message', diagnostic)}"
-                )
-                severity = str(
-                    getattr(diagnostic, "severity", "")
-                ).lower()
+            self.output_dir.mkdir(
+                parents=True,
+                exist_ok=True
+            )
 
-                if "error" in severity:
-                    result.errors.append(message)
-                elif "warning" in severity:
-                    result.warnings.append(message)
+            stem = Path(filename).stem or "program"
 
-            if not getattr(semantic_result, "ok", False) or result.errors:
-                if not result.errors:
-                    result.errors.append(
-                        "Semantic analysis did not report success."
+            il_path = self.output_dir / f"{stem}.ssa"
+            asm_path = self.output_dir / f"{stem}.s"
+
+            if shutil.which("gcc") and Path(gcc).name.lower().startswith("gcc"):
+                exe_path = self.output_dir / f"{stem}.exe"
+            else:
+                exe_path = self.output_dir / f"{stem}.exe"
+
+            il_path.write_text(
+                backend_ir,
+                encoding="utf-8"
+            )
+
+            stage = "qbe"
+
+            qbe_result = subprocess.run(
+                [
+                    qbe,
+                    "-t",
+                    "amd64_win",
+                    "-o",
+                    str(asm_path),
+                    str(il_path)
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False
+            )
+
+            if qbe_result.returncode != 0:
+                raise CompilerError(
+                    "QBE code generation failed:\n"
+                    + (
+                        qbe_result.stderr.strip()
+                        or qbe_result.stdout.strip()
                     )
-                return self._finish(result)
-
-        except Exception as error:
-            result.errors.append(
-                f"Unexpected semantic analysis error: {error}"
-            )
-            return self._finish(result)
-
-        # 4. Generate QBE intermediate representation
-        result.stage = "ir_generation"
-        try:
-            generator = IRGenerator()
-            generated_ir = generator.generate(result.ast)
-
-            if not isinstance(generated_ir, str) or not generated_ir.strip():
-                raise RuntimeError(
-                    "IR generator returned empty or invalid output."
                 )
 
-            result.ir = generated_ir
-        except Exception as error:
-            result.errors.append(
-                f"IR generation failed: {error}"
-            )
-            return self._finish(result)
-
-        # 5-6. Generate native executable using QBE and GCC
-        result.stage = "native_executable_generation"
-        try:
-            self.output_directory.mkdir(parents=True, exist_ok=True)
-
-            source_stem = Path(source_file).stem or "main"
-            executable_path = (
-                self.output_directory / f"{source_stem}.exe"
-            )
-
-            # Remove a previous build so a failed build cannot leave a
-            # stale executable that might be mistaken for this build.
-            if executable_path.exists():
-                executable_path.unlink()
-
-            backend = QBECodeGenerator()
-            generated_executable = backend.generate(
-                result.ir,
-                str(executable_path)
-            )
-
-            executable_path = Path(generated_executable)
-            if not executable_path.is_file():
-                raise RuntimeError(
-                    "Backend reported success, but the executable "
-                    f"was not found: {executable_path}"
+            if not asm_path.is_file():
+                raise CompilerError(
+                    "QBE did not produce assembly output."
                 )
 
-            result.executable = str(executable_path.resolve())
+            stage = "gcc"
 
-            assembly_path = executable_path.with_suffix(".s")
-            if assembly_path.is_file():
-                result.qbe_code = assembly_path.read_text(
-                    encoding="utf-8",
-                    errors="replace"
+            gcc_result = subprocess.run(
+                [
+                    gcc,
+                    str(asm_path),
+                    "-o",
+                    str(exe_path)
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False
+            )
+
+            if gcc_result.returncode != 0:
+                raise CompilerError(
+                    "GCC linking failed:\n"
+                    + (
+                        gcc_result.stderr.strip()
+                        or gcc_result.stdout.strip()
+                    )
                 )
 
-        except Exception as error:
-            result.errors.append(
-                f"Native executable generation failed: {error}"
+            if not exe_path.is_file():
+                raise CompilerError(
+                    "Executable was not created."
+                )
+
+            return CompilationResult(
+                success=True,
+                stage="complete",
+                ir=backend_ir,
+                executable=str(exe_path.resolve()),
+                diagnostics=[]
             )
-            return self._finish(result)
 
-        result.success = True
-        result.stage = "completed"
-        return self._finish(result)
+        except subprocess.TimeoutExpired as exc:
+            message = f"{stage} stage timed out."
+        except Exception as exc:
+            message = str(exc)
 
-    def compile_file(self, file_path: str) -> CompilationResult:
-        path = Path(file_path)
+        return CompilationResult(
+            success=False,
+            stage=stage,
+            ir=backend_ir,
+            executable=None,
+            diagnostics=[message]
+        )
+
+    def compile_file(
+        self,
+        source_path,
+        output_path=None
+    ) -> CompilationResult:
+
+        source_path = Path(source_path)
+
+        if not source_path.is_file():
+            return CompilationResult(
+                success=False,
+                stage="input",
+                diagnostics=[
+                    f"Source file not found: {source_path}"
+                ]
+            )
 
         try:
-            source_code = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as error:
-            result = CompilationResult(
-                source_file=str(path),
-                stage="file_loading"
+            source = source_path.read_text(
+                encoding="utf-8"
             )
-            result.errors.append(
-                f"Unable to read source file: {error}"
+        except (OSError, UnicodeError) as exc:
+            return CompilationResult(
+                success=False,
+                stage="input",
+                diagnostics=[str(exc)]
             )
-            return self._finish(result)
 
-        return self.compile(source_code, str(path))
+        result = self.compile(
+            source_code=source,
+            source_file=source_path.name
+        )
 
+        if not result.success or output_path is None:
+            return result
 
-def compile_source(
-    source_code: str,
-    source_file: str = "main.cminor"
-) -> CompilationResult:
-    return Compiler().compile(source_code, source_file)
+        try:
+            destination = Path(output_path)
+            destination.parent.mkdir(
+                parents=True,
+                exist_ok=True
+            )
 
+            shutil.copy2(
+                result.executable,
+                destination
+            )
 
-def compile_file(file_path: str) -> CompilationResult:
-    return Compiler().compile_file(file_path)
+            result.executable = str(
+                destination.resolve()
+            )
 
+        except OSError as exc:
+            return CompilationResult(
+                success=False,
+                stage="output",
+                ir=result.ir,
+                diagnostics=[str(exc)]
+            )
 
-def main() -> int:
-    import argparse
-
-    argument_parser = argparse.ArgumentParser(
-        description="PyCMinor-QBE Compiler"
-    )
-    argument_parser.add_argument(
-        "file",
-        help="Path to the C Minor source file"
-    )
-    args = argument_parser.parse_args()
-
-    result = Compiler().compile_file(args.file)
-    print(result.formatted_output())
-
-    if result.success:
-        return 0
-    return 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+        return result
